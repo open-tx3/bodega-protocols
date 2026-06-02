@@ -1,5 +1,5 @@
 [protocol]
-name = "bodega_market"
+name = "bodega-market"
 scope = "open-tx3"
 version = "0.1.0"
 description = "Prediction markets on Cardano with AMM pricing and licensed batcher"
