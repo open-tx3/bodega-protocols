@@ -231,6 +231,45 @@ type PredictionRedeemer {
     },
 }
 
+// --- Functions ---
+// Pure helpers, eliminated by inlining. They never change tx semantics.
+
+// Build a PositionDatum. Values sourced from inputs/references (e.g.
+// project_info.outref_id) must be passed in as params by the caller.
+fn position_datum(
+    outref: OutputRef,
+    user_pkh: Bytes,
+    user_stake_key: Bytes,
+    pos_type: PositionType,
+    amount: Int,
+    batcher_fee: Int,
+    admin_fee_percent: Int,
+    unit_price: Int,
+    candidate: CandidateIdx,
+) -> PositionDatum {
+    PositionDatum {
+        outref_id: outref,
+        pos_user_pkh: user_pkh,
+        pos_user_stake_key: OptionPkh::SomePkh {
+            value: user_stake_key,
+        },
+        pos_type: pos_type,
+        pos_amount: amount,
+        pos_batcher_fee: batcher_fee,
+        pos_admin_fee_percent: admin_fee_percent,
+        pos_unit_price: unit_price,
+        pos_candidate: candidate,
+    }
+}
+
+// Build an OutputRef from a tx hash and output index.
+fn outref(tx_hash: Bytes, index: Int) -> OutputRef {
+    OutputRef {
+        tx_hash: tx_hash,
+        output_index: index,
+    }
+}
+
 // --- Transactions ---
 
 // 1. Buy Position
@@ -274,19 +313,17 @@ tx buy_position_yes(
     output position {
         to: PositionScript,
         amount: Ada(total_lovelace),
-        datum: PositionDatum {
-            outref_id: project_info.outref_id,
-            pos_user_pkh: user_pkh,
-            pos_user_stake_key: OptionPkh::SomePkh {
-                value: user_stake_key,
-            },
-            pos_type: PositionType::BuyPos {},
-            pos_amount: buy_amount,
-            pos_batcher_fee: batcher_fee_amount,
-            pos_admin_fee_percent: admin_fee_percent,
-            pos_unit_price: unit_price,
-            pos_candidate: CandidateIdx::Candidate0 {},
-        },
+        datum: position_datum(
+            project_info.outref_id,
+            user_pkh,
+            user_stake_key,
+            PositionType::BuyPos {},
+            buy_amount,
+            batcher_fee_amount,
+            admin_fee_percent,
+            unit_price,
+            CandidateIdx::Candidate0 {},
+        ),
     }
 
     output change {
@@ -335,19 +372,17 @@ tx buy_position_no(
     output position {
         to: PositionScript,
         amount: Ada(total_lovelace),
-        datum: PositionDatum {
-            outref_id: project_info.outref_id,
-            pos_user_pkh: user_pkh,
-            pos_user_stake_key: OptionPkh::SomePkh {
-                value: user_stake_key,
-            },
-            pos_type: PositionType::BuyPos {},
-            pos_amount: buy_amount,
-            pos_batcher_fee: batcher_fee_amount,
-            pos_admin_fee_percent: admin_fee_percent,
-            pos_unit_price: unit_price,
-            pos_candidate: CandidateIdx::Candidate1 {},
-        },
+        datum: position_datum(
+            project_info.outref_id,
+            user_pkh,
+            user_stake_key,
+            PositionType::BuyPos {},
+            buy_amount,
+            batcher_fee_amount,
+            admin_fee_percent,
+            unit_price,
+            CandidateIdx::Candidate1 {},
+        ),
     }
 
     output change {
@@ -406,19 +441,17 @@ tx submit_reward_yes(
     output position {
         to: PositionScript,
         amount: Ada(envelope_amount + batcher_fee_amount) + shares,
-        datum: PositionDatum {
-            outref_id: project_info.outref_id,
-            pos_user_pkh: user_pkh,
-            pos_user_stake_key: OptionPkh::SomePkh {
-                value: user_stake_key,
-            },
-            pos_type: PositionType::RewardPos {},
-            pos_amount: share_amount,
-            pos_batcher_fee: batcher_fee_amount,
-            pos_admin_fee_percent: 0,
-            pos_unit_price: 0,
-            pos_candidate: CandidateIdx::Candidate0 {},
-        },
+        datum: position_datum(
+            project_info.outref_id,
+            user_pkh,
+            user_stake_key,
+            PositionType::RewardPos {},
+            share_amount,
+            batcher_fee_amount,
+            0,
+            0,
+            CandidateIdx::Candidate0 {},
+        ),
     }
 
     output change {
@@ -471,19 +504,17 @@ tx submit_reward_no(
     output position {
         to: PositionScript,
         amount: Ada(envelope_amount + batcher_fee_amount) + shares,
-        datum: PositionDatum {
-            outref_id: project_info.outref_id,
-            pos_user_pkh: user_pkh,
-            pos_user_stake_key: OptionPkh::SomePkh {
-                value: user_stake_key,
-            },
-            pos_type: PositionType::RewardPos {},
-            pos_amount: share_amount,
-            pos_batcher_fee: batcher_fee_amount,
-            pos_admin_fee_percent: 0,
-            pos_unit_price: 0,
-            pos_candidate: CandidateIdx::Candidate1 {},
-        },
+        datum: position_datum(
+            project_info.outref_id,
+            user_pkh,
+            user_stake_key,
+            PositionType::RewardPos {},
+            share_amount,
+            batcher_fee_amount,
+            0,
+            0,
+            CandidateIdx::Candidate1 {},
+        ),
     }
 
     output change {
@@ -534,19 +565,17 @@ tx sell_position_yes(
     output position {
         to: PositionScript,
         amount: Ada(envelope_amount + batcher_fee_amount),
-        datum: PositionDatum {
-            outref_id: project_info.outref_id,
-            pos_user_pkh: user_pkh,
-            pos_user_stake_key: OptionPkh::SomePkh {
-                value: user_stake_key,
-            },
-            pos_type: PositionType::RefundPos {},
-            pos_amount: share_amount,
-            pos_batcher_fee: batcher_fee_amount,
-            pos_admin_fee_percent: admin_fee_percent,
-            pos_unit_price: unit_price,
-            pos_candidate: CandidateIdx::Candidate0 {},
-        },
+        datum: position_datum(
+            project_info.outref_id,
+            user_pkh,
+            user_stake_key,
+            PositionType::RefundPos {},
+            share_amount,
+            batcher_fee_amount,
+            admin_fee_percent,
+            unit_price,
+            CandidateIdx::Candidate0 {},
+        ),
     }
 
     output change {
@@ -595,19 +624,17 @@ tx sell_position_no(
     output position {
         to: PositionScript,
         amount: Ada(envelope_amount + batcher_fee_amount),
-        datum: PositionDatum {
-            outref_id: project_info.outref_id,
-            pos_user_pkh: user_pkh,
-            pos_user_stake_key: OptionPkh::SomePkh {
-                value: user_stake_key,
-            },
-            pos_type: PositionType::RefundPos {},
-            pos_amount: share_amount,
-            pos_batcher_fee: batcher_fee_amount,
-            pos_admin_fee_percent: admin_fee_percent,
-            pos_unit_price: unit_price,
-            pos_candidate: CandidateIdx::Candidate1 {},
-        },
+        datum: position_datum(
+            project_info.outref_id,
+            user_pkh,
+            user_stake_key,
+            PositionType::RefundPos {},
+            share_amount,
+            batcher_fee_amount,
+            admin_fee_percent,
+            unit_price,
+            CandidateIdx::Candidate1 {},
+        ),
     }
 
     output change {
@@ -725,10 +752,7 @@ tx create_market(
     mint {
         amount: info_nft + pred_nft,
         redeemer: AuthTokenMintRedeemer::Mint {
-            seed_outref: OutputRef {
-                tx_hash: cm_seed_outref_tx,
-                output_index: cm_seed_outref_idx,
-            },
+            seed_outref: outref(cm_seed_outref_tx, cm_seed_outref_idx),
             info_out_idx: cm_info_out_idx,
             pred_out_idx: cm_pred_out_idx,
             settings_ref_idx: cm_settings_ref_idx,
@@ -747,10 +771,7 @@ tx create_market(
         to: ProjectInfoScript,
         amount: Ada(cm_info_lovelace) + info_nft + bodega_pledge,
         datum: ProjectInfoDatum {
-            outref_id: OutputRef {
-                tx_hash: cm_outref_tx,
-                output_index: cm_outref_idx,
-            },
+            outref_id: outref(cm_outref_tx, cm_outref_idx),
             owner_pkh: cm_owner_pkh,
             owner_stake_key: OptionPkh::SomePkh {
                 value: cm_owner_stake_key,
@@ -777,10 +798,7 @@ tx create_market(
         to: PredictionScript,
         amount: Ada(cm_prediction_total_lovelace) + pred_nft,
         datum: PredictionDatum {
-            outref_id: OutputRef {
-                tx_hash: cm_outref_tx,
-                output_index: cm_outref_idx,
-            },
+            outref_id: outref(cm_outref_tx, cm_outref_idx),
             total_fee: 0,
             total_pool: cm_initial_pool,
             yes_shares: 0,
