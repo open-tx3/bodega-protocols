@@ -266,9 +266,9 @@ tx buy_position_yes(
         until_slot: tip_slot() + 600,
     }
 
-    input* payment {
+    input* source {
         from: User,
-        min_amount: Ada(total_lovelace) + fees,
+        min_amount: min_utxo(change) + Ada(total_lovelace) + fees,
     }
 
     output position {
@@ -291,7 +291,7 @@ tx buy_position_yes(
 
     output change {
         to: User,
-        amount: payment - Ada(total_lovelace) - fees,
+        amount: source - Ada(total_lovelace) - fees,
     }
 }
 
@@ -327,9 +327,9 @@ tx buy_position_no(
         674: "Bodega Market - Buy Position No",
     }
 
-    input* payment {
+    input* source {
         from: User,
-        min_amount: Ada(total_lovelace) + fees,
+        min_amount: min_utxo(change) + Ada(total_lovelace) + fees,
     }
 
     output position {
@@ -352,7 +352,7 @@ tx buy_position_no(
 
     output change {
         to: User,
-        amount: payment - Ada(total_lovelace) - fees,
+        amount: source - Ada(total_lovelace) - fees,
     }
 }
 
@@ -398,12 +398,12 @@ tx submit_reward_yes(
         674: "Bodega Market - Submit Reward Yes",
     }
 
-    input* payment {
+    input* source {
         from: User,
-        min_amount: Ada(envelope_amount + batcher_fee_amount) + shares + fees,
+        min_amount: min_utxo(change) + Ada(envelope_amount + batcher_fee_amount) + shares + fees,
     }
 
-    output position {
+    output {
         to: PositionScript,
         amount: Ada(envelope_amount + batcher_fee_amount) + shares,
         datum: PositionDatum {
@@ -423,7 +423,7 @@ tx submit_reward_yes(
 
     output change {
         to: User,
-        amount: payment - Ada(envelope_amount + batcher_fee_amount) - shares - fees,
+        amount: source - Ada(envelope_amount + batcher_fee_amount) - shares - fees,
     }
 }
 
@@ -463,12 +463,12 @@ tx submit_reward_no(
         674: "Bodega Market - Submit Reward No",
     }
 
-    input* payment {
+    input* source {
         from: User,
-        min_amount: Ada(envelope_amount + batcher_fee_amount) + shares + fees,
+        min_amount: min_utxo(change) + Ada(envelope_amount + batcher_fee_amount) + shares + fees,
     }
 
-    output position {
+    output {
         to: PositionScript,
         amount: Ada(envelope_amount + batcher_fee_amount) + shares,
         datum: PositionDatum {
@@ -488,7 +488,7 @@ tx submit_reward_no(
 
     output change {
         to: User,
-        amount: payment - Ada(envelope_amount + batcher_fee_amount) - shares - fees,
+        amount: source - Ada(envelope_amount + batcher_fee_amount) - shares - fees,
     }
 }
 
@@ -526,12 +526,12 @@ tx sell_position_yes(
         until_slot: tip_slot() + 600,
     }
 
-    input* payment {
+    input* source {
         from: User,
-        min_amount: Ada(envelope_amount + batcher_fee_amount) + fees,
+        min_amount: min_utxo(change) + Ada(envelope_amount + batcher_fee_amount) + fees,
     }
 
-    output position {
+    output {
         to: PositionScript,
         amount: Ada(envelope_amount + batcher_fee_amount),
         datum: PositionDatum {
@@ -551,7 +551,7 @@ tx sell_position_yes(
 
     output change {
         to: User,
-        amount: payment - Ada(envelope_amount + batcher_fee_amount) - fees,
+        amount: source - Ada(envelope_amount + batcher_fee_amount) - fees,
     }
 }
 
@@ -587,12 +587,12 @@ tx sell_position_no(
         674: "Bodega Market - Sell Position No",
     }
 
-    input* payment {
+    input* source {
         from: User,
-        min_amount: Ada(envelope_amount + batcher_fee_amount) + fees,
+        min_amount: min_utxo(change) + Ada(envelope_amount + batcher_fee_amount) + fees,
     }
 
-    output position {
+    output {
         to: PositionScript,
         amount: Ada(envelope_amount + batcher_fee_amount),
         datum: PositionDatum {
@@ -612,7 +612,7 @@ tx sell_position_no(
 
     output change {
         to: User,
-        amount: payment - Ada(envelope_amount + batcher_fee_amount) - fees,
+        amount: source - Ada(envelope_amount + batcher_fee_amount) - fees,
     }
 }
 
@@ -709,9 +709,9 @@ tx create_market(
     }
 
     // Admin wallet provides BODEGA + ADA (NFTs are minted, not pre-held)
-    input* payment {
+    input* source {
         from: User,
-        min_amount: Ada(cm_info_lovelace + cm_prediction_total_lovelace + cm_open_fee)
+        min_amount: min_utxo(change) + Ada(cm_info_lovelace + cm_prediction_total_lovelace + cm_open_fee)
                   + bodega_pledge + fees,
     }
 
@@ -743,7 +743,7 @@ tx create_market(
     }
 
     // Output 0: Project info UTxO — PROJECT_INFO_NFT + BODEGA pledge + datum
-    output project_info {
+    output {
         to: ProjectInfoScript,
         amount: Ada(cm_info_lovelace) + info_nft + bodega_pledge,
         datum: ProjectInfoDatum {
@@ -773,7 +773,7 @@ tx create_market(
     }
 
     // Output 1: Prediction UTxO — PROJECT_PREDICTION_NFT + initial pool ADA + datum
-    output prediction {
+    output {
         to: PredictionScript,
         amount: Ada(cm_prediction_total_lovelace) + pred_nft,
         datum: PredictionDatum {
@@ -791,7 +791,7 @@ tx create_market(
     }
 
     // Output 2: Open fee to treasury
-    output treasury_fee {
+    output {
         to: ProtocolTreasury,
         amount: Ada(cm_open_fee),
     }
@@ -799,7 +799,7 @@ tx create_market(
     // Change back to admin
     output change {
         to: User,
-        amount: payment - Ada(cm_info_lovelace + cm_prediction_total_lovelace + cm_open_fee)
+        amount: source - Ada(cm_info_lovelace + cm_prediction_total_lovelace + cm_open_fee)
               - bodega_pledge - fees,
     }
 }
