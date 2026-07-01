@@ -4,9 +4,10 @@
   "user_pkh": "b2d0834973ca3f26aee1f012c1b4f03cc0dcd96a5e299c62beb86237",
   "user_stake_key": "fc246784befd6b6e5b7a84ac1feb0aa9f2d587c8674a0f3cb950f063",
   "project_info_ref": "fc914f41696c345b1a782e53ef6117c90aee1d7561d4442574a1380d40df71c3#0",
+  "candidate": { "Candidate0": {} },
   "buy_amount": 10,
   "batcher_fee_amount": 700000,
   "admin_fee_percent": 200,
-  "unit_price": 463443,
-  "total_lovelace": 7334430
+  "unit_price": 536556,
+  "total_lovelace": 8265560
 }

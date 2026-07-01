@@ -19,18 +19,18 @@ Scope of this tx3:
 
 | Transaction | Description |
 |---|---|
-| `buy_position_yes` / `buy_position_no` | Buy a prediction position (BuyPos) on a candidate outcome |
-| `submit_reward_yes` / `submit_reward_no` | Submit share tokens for reward claim after market resolution |
-| `sell_position_yes` / `sell_position_no` | Sell a position back (RefundPos) at the current AMM price |
+| `buy_position` | Buy a prediction position (BuyPos) on a candidate outcome (YES / NO via the `candidate` enum param) |
+| `submit_reward` | Submit share tokens for reward claim after market resolution |
+| `sell_position` | Sell a position back (RefundPos) at the current AMM price |
 | `create_market` | Deploy a new prediction market (admin operation) |
 
 ## Important considerations
 
-- **Duplicate YES / NO variants.** Transactions are split into `_yes`/`_no` variants because `trix invoke` does not support enum parameters. They differ only in the `CandidateIdx` value.
+- **Single tx per action with a `candidate` enum param.** `buy_position`, `submit_reward`, and `sell_position` each take a `candidate: CandidateIdx` parameter (`Candidate0` = YES, `Candidate1` = NO). The former `_yes`/`_no` variants were merged now that tx3 0.23 accepts enum values as transaction arguments (#343); the wire form is the tagged `{"struct":{"constructor":N,"fields":[]}}`.
 - **Position submissions are script-free.** `buy_position`, `submit_reward`, and `sell_position` are plain payments to the `PositionScript` address — no validators execute. A licensed batcher processes them later.
 - **On-chain datum divergence.** The deployed contract has 9 datum fields (not 7 as in the public V2 GitHub source). Fields `pos_admin_fee_percent` and `pos_unit_price` are undocumented in the public code but required on-chain.
 - **Constructor order swap.** The deployed contract swaps `Reward` / `Refund` constructors vs. the GitHub source. On-chain, constructor 2 = `RewardPos` (confirmed via transaction analysis).
-- **Pre-computed total lovelace.** `buy_position` requires the caller to pre-compute `total_lovelace` because tx3 lacks `*` and `/`. Formula: `amount * unit_price + amount * admin_fee_percent * 1_000_000 / 10_000 + batcher_fee + envelope_amount`.
+- **Pre-computed total lovelace.** `buy_position` requires the caller to pass `total_lovelace`. It can NOT be inlined even though tx3 now has `*` and `/` (0.22): the real position cost is the deployed LMSR contract's `C(q + Δ) − C(q)`, which needs off-chain `ln`/`exp`. `buy_amount * unit_price` is only a rounded average and over-counts the real output, so the caller's LMSR engine computes the total off-chain (see `tx3-limitations-bodega-market.md` §1).
 - **`create_market` is admin-only.** Mints auth NFTs via an inline PlutusV3 witness, requires BODEGA pledge tokens, and pays an open fee to the protocol treasury.
 - **Per-market configuration.** Each market has its own `share_policy_id`, `PositionScript` address, and auth-token policy. These are passed as transaction parameters rather than environment variables.
 - **`admin_fee_percent` is per-position.** On-chain `pos_admin_fee_percent` can differ from `ProjectInfoDatum.admin_fee_percent` within the same market (likely a BODEGA holder discount mechanism), so it must remain a caller param even though the project-info datum is readable.
@@ -58,19 +58,21 @@ Query the `PredictionScript` address for the UTxO holding the `PROJECT_PREDICTIO
 
 | Datum field | Used as | Needed for |
 |---|---|---|
-| `yes_price` | `unit_price` (YES variant) | `buy_position_yes`, `sell_position_yes` |
-| `no_price` | `unit_price` (NO variant) | `buy_position_no`, `sell_position_no` |
+| `yes_price` | `unit_price` (when `candidate = Candidate0`, YES) | `buy_position`, `sell_position` |
+| `no_price` | `unit_price` (when `candidate = Candidate1`, NO) | `buy_position`, `sell_position` |
 
 ### Step 3 — Compute `total_lovelace` (for `buy_position`)
 
-tx3 lacks `*` and `/`, so the caller must pre-compute:
+`total_lovelace` is the exact ADA locked in the position UTxO and must be computed off-chain by the caller's LMSR engine. It is NOT inlinable in tx3 (the real cost needs `ln`/`exp`, which `*`/`/` cannot reproduce — see `tx3-limitations-bodega-market.md` §1). The deployed (LMSR) formula, verified against on-chain txs, is:
 
 ```
-total_lovelace = amount * unit_price
-               + amount * admin_fee_percent * 1_000_000 / 10_000
+total_lovelace = LMSR_cost
+               + floor(LMSR_cost * (pi_admin_fee_percent + pos_admin_fee_percent) / 10_000)
                + batcher_fee
                + envelope_amount
 ```
+
+where `LMSR_cost = C(q + Δ) − C(q)` and `C = b · ln Σ exp(qᵢ / b)`. The stored `unit_price` is a rounded informational average, so `buy_amount * unit_price` does not equal `LMSR_cost`.
 
 ### Summary — where each param comes from
 
@@ -83,6 +85,7 @@ total_lovelace = amount * unit_price
 | `total_lovelace` | Computed (see formula above) |
 | `envelope_amount` | `ProjectInfoDatum.pi_envelope_amount` |
 | `share_policy_id` | `ProjectInfoDatum.pi_share_policy_id` |
+| `candidate` | Market outcome chosen by the caller: `Candidate0` (YES) or `Candidate1` (NO) |
 | `candidate_name` | `ProjectInfoDatum.candidate_yes_name` or `candidate_no_name` |
 | `PositionScript` party | Address derived from `ProjectInfoDatum.position_script_hash` |
 

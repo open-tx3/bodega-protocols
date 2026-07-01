@@ -33,14 +33,14 @@ env {
 
     // NFT token names (hex-encoded, never change)
     /// Token name of the project info NFT (hex-encoded "PROJECT_INFO_NFT").
-    project_info_nft_tn: Bytes,           // "PROJECT_INFO_NFT"
+    project_info_nft_tn: Bytes,
     /// Token name of the project prediction NFT (hex-encoded "PROJECT_PREDICTION_NFT").
-    project_prediction_nft_tn: Bytes,     // "PROJECT_PREDICTION_NFT"
+    project_prediction_nft_tn: Bytes,
 
     /// Minting policy id of the BODEGA governance token.
     bodega_policy_id: Bytes,
     /// Token name of the BODEGA governance token (hex-encoded "BODEGA").
-    bodega_token_name: Bytes,             // "BODEGA"
+    bodega_token_name: Bytes,
 
     /// Protocol settings NFT policy id (gates batcher operations).
     psettings_nft_policy_id: Bytes,
@@ -58,12 +58,10 @@ env {
     /// Batcher license minting policy id.
     batcher_policy_id: Bytes,
 
-    // --- Per-market config (passed as tx params) ---
-    // share_policy_id, project_outref_tx/idx, envelope_amount
-    // are now tx params instead of env vars, since they change
-    // per market. PositionScript party is also per-market.
-    // payment_policy_id/token_name and oracle_policy_id/token_name
-    // are only used in create_market (already params there).
+    // --- Per-market config (passed as tx params, not env) ---
+    // share_policy_id, project_outref_tx/idx, and envelope_amount vary per
+    // market; PositionScript is also per-market. payment and oracle
+    // policy/token_name are only used in create_market (params there).
 }
 
 // --- Types ---
@@ -82,37 +80,29 @@ type OptionPkh {
     NonePkh,
 }
 
-// Position type enum
-// IMPORTANT: deployed contract swaps Reward/Refund vs GitHub V2 source.
-// Confirmed on-chain: constructor 2 = RewardPos (batcher burns shares & pays reward).
-// See investigacion/tx-parameter-analysis.md for evidence.
+// Position type enum.
+// NOTE: the deployed contract swaps Reward/Refund vs the GitHub V2 source —
+// constructor 2 = RewardPos (batcher burns shares & pays the reward).
 type PositionType {
     BuyPos,
     RefundPos,
     RewardPos,
 }
 
-// Candidate index — on-chain uses Constr(N,[]) instead of ByteArray.
-// Maps to ProjectInfoDatum.candidates[N].
-// Constr(0,[]) = first candidate (e.g. YES), Constr(1,[]) = second (e.g. NO)
-// NOTE: discovered via on-chain analysis (2026-03-13). The GitHub V2 repo
-//       defines pos_candidate as ByteArray, but mainnet datums use an enum index.
+// Candidate index — on-chain uses Constr(N,[]) instead of a ByteArray.
+// Maps to ProjectInfoDatum.candidates[N]:
+// Constr(0,[]) = first candidate (e.g. YES), Constr(1,[]) = second (e.g. NO).
 type CandidateIdx {
     Candidate0,
     Candidate1,
 }
 
-// Datum locked at position script UTxOs
-//
-// IMPORTANT: On-chain datum has 9 fields, NOT 7 as in the GitHub V2 repo.
-// See implementation-report.md § "On-chain Datum Analysis" for full details.
-//
-// Fields [6] and [7] are NOT in the public V2 source code:
+// Datum locked at position script UTxOs (9 fields on-chain). Non-obvious fields:
 //   [6] pos_admin_fee_percent: 200 for BuyPos (=2% base 10000), 0 for Refund/Reward
 //   [7] pos_unit_price: AMM price per share in lovelace at time of buy, 0 for Refund/Reward
-//   [8] pos_candidate: changed from ByteArray to CandidateIdx enum
+//   [8] pos_candidate: a CandidateIdx enum (not a ByteArray)
 //
-// Total lovelace formula (verified on-chain):
+// Total lovelace formula:
 //   total = pos_amount * pos_unit_price
 //         + pos_amount * pos_admin_fee_percent * 1_000_000 / 10_000
 //         + pos_batcher_fee + envelope_amount
@@ -146,8 +136,7 @@ type ShareRedeemer {
     },
 }
 
-// Project info datum — market configuration locked at ProjectInfoScript
-// On-chain: 17 fields (GitHub V2: 15). See implementation-report.md.
+// Project info datum — market configuration locked at ProjectInfoScript.
 type ProjectInfoDatum {
     outref_id: OutputRef,
     owner_pkh: Bytes,
@@ -168,9 +157,8 @@ type ProjectInfoDatum {
     candidate_no_name: Bytes,       // e.g. "B_9EE9_NO"
 }
 
-// Prediction datum — AMM market state locked at PredictionScript
-// On-chain: 7 fields (GitHub V2: 3). Stores full AMM state.
-// Prices are normalized: yes_price + no_price ≈ 1,000,000
+// Prediction datum — AMM market state locked at PredictionScript.
+// Stores the full AMM state; prices are normalized so yes_price + no_price ≈ 1,000,000.
 type PredictionDatum {
     outref_id: OutputRef,
     total_fee: Int,
@@ -193,7 +181,7 @@ type AuthTokenMintRedeemer {
     },
 }
 
-// Redeemer for prediction spend validator (simplified — Apply only)
+// Redeemer for prediction spend validator
 type PredictionRedeemer {
     Apply {
         own_input_idx: Int,
@@ -236,16 +224,18 @@ type PredictionRedeemer {
 // 1. Buy Position
 // No minting or script execution — this is a plain payment with an inline datum.
 // The batcher will later consume this UTxO, mint share tokens, and send them to the user.
-// Split into _yes/_no variants because trix invoke doesn't support enum params.
 
-/// Submit a BuyPos position on the YES candidate; batcher will later mint and deliver shares.
-tx buy_position_yes(
+/// Submit a BuyPos position on the chosen candidate (Candidate0 = YES, Candidate1 = NO);
+/// the batcher will later mint and deliver the shares.
+tx buy_position(
     /// User's payment key hash, recorded in the position datum.
     user_pkh: Bytes,
     /// User's stake key hash, recorded in the position datum.
     user_stake_key: Bytes,
     /// UTxO holding the ProjectInfoDatum for this market (reference input).
     project_info_ref: UtxoRef,
+    /// Market outcome to buy: Candidate0 = YES, Candidate1 = NO.
+    candidate: CandidateIdx,
     /// Number of shares to buy.
     buy_amount: Int,
     /// Batcher processing fee in lovelace (typically 700_000).
@@ -254,7 +244,7 @@ tx buy_position_yes(
     admin_fee_percent: Int,
     /// LMSR average price per share for this trade, computed off-chain.
     unit_price: Int,
-    /// Pre-computed total ADA for the position UTxO (tx3 lacks * and / operators).
+    /// Pre-computed total ADA for the position UTxO (real LMSR cost needs off-chain ln/exp).
     total_lovelace: Int,
 ) {
     reference project_info {
@@ -285,68 +275,7 @@ tx buy_position_yes(
             pos_batcher_fee: batcher_fee_amount,
             pos_admin_fee_percent: admin_fee_percent,
             pos_unit_price: unit_price,
-            pos_candidate: CandidateIdx::Candidate0 {},
-        },
-    }
-
-    output change {
-        to: User,
-        amount: payment - Ada(total_lovelace) - fees,
-    }
-}
-
-/// Submit a BuyPos position on the NO candidate; batcher will later mint and deliver shares.
-tx buy_position_no(
-    /// User's payment key hash, recorded in the position datum.
-    user_pkh: Bytes,
-    /// User's stake key hash, recorded in the position datum.
-    user_stake_key: Bytes,
-    /// UTxO holding the ProjectInfoDatum for this market (reference input).
-    project_info_ref: UtxoRef,
-    /// Number of shares to buy.
-    buy_amount: Int,
-    /// Batcher processing fee in lovelace (typically 700_000).
-    batcher_fee_amount: Int,
-    /// Admin fee in base 10000 (e.g. 200 = 2%); may differ from ProjectInfoDatum for fee tiers.
-    admin_fee_percent: Int,
-    /// LMSR average price per share for this trade, computed off-chain.
-    unit_price: Int,
-    /// Pre-computed total ADA for the position UTxO (tx3 lacks * and / operators).
-    total_lovelace: Int,
-) {
-    reference project_info {
-        ref: project_info_ref,
-        datum_is: ProjectInfoDatum,
-    }
-
-    validity {
-        until_slot: tip_slot() + 600,
-    }
-
-    metadata {
-        674: "Bodega Market - Buy Position No",
-    }
-
-    input* payment {
-        from: User,
-        min_amount: Ada(total_lovelace) + fees,
-    }
-
-    output position {
-        to: PositionScript,
-        amount: Ada(total_lovelace),
-        datum: PositionDatum {
-            outref_id: project_info.outref_id,
-            pos_user_pkh: user_pkh,
-            pos_user_stake_key: OptionPkh::SomePkh {
-                value: user_stake_key,
-            },
-            pos_type: PositionType::BuyPos {},
-            pos_amount: buy_amount,
-            pos_batcher_fee: batcher_fee_amount,
-            pos_admin_fee_percent: admin_fee_percent,
-            pos_unit_price: unit_price,
-            pos_candidate: CandidateIdx::Candidate1 {},
+            pos_candidate: candidate,
         },
     }
 
@@ -360,23 +289,25 @@ tx buy_position_no(
 // No validator interaction needed — anyone can send to a script address.
 // The batcher processes the RewardPos after oracle resolution, burning shares
 // and distributing rewards proportionally.
-// Split into _yes/_no variants because trix invoke doesn't support enum params.
 
-/// Lock YES share tokens as a RewardPos so the batcher can burn them and pay out the reward.
-tx submit_reward_yes(
+/// Lock the chosen candidate's share tokens as a RewardPos so the batcher can burn them and pay out the reward.
+tx submit_reward(
     /// User's payment key hash, recorded in the position datum.
     user_pkh: Bytes,
     /// User's stake key hash, recorded in the position datum.
     user_stake_key: Bytes,
     /// UTxO holding the ProjectInfoDatum for this market (reference input).
     project_info_ref: UtxoRef,
+    /// Market outcome being claimed: Candidate0 = YES, Candidate1 = NO.
+    candidate: CandidateIdx,
     /// Minting policy id of this market's share tokens.
     share_policy_id: Bytes,
-    /// Token name of the YES candidate share (e.g. "B_9EE9_YES" hex-encoded).
+    /// Token name of the candidate's share, e.g. "B_9EE9_YES"/"B_9EE9_NO" (hex-encoded);
+    /// passed separately from `candidate` since the token name can't be derived from the enum.
     candidate_name: Bytes,
     /// Position envelope ADA carried alongside the shares.
     envelope_amount: Int,
-    /// Number of YES shares to surrender for reward.
+    /// Number of shares to surrender for reward.
     share_amount: Int,
     /// Batcher processing fee in lovelace.
     batcher_fee_amount: Int,
@@ -392,10 +323,6 @@ tx submit_reward_yes(
 
     validity {
         until_slot: tip_slot() + 600,
-    }
-
-    metadata {
-        674: "Bodega Market - Submit Reward Yes",
     }
 
     input* payment {
@@ -417,72 +344,7 @@ tx submit_reward_yes(
             pos_batcher_fee: batcher_fee_amount,
             pos_admin_fee_percent: 0,
             pos_unit_price: 0,
-            pos_candidate: CandidateIdx::Candidate0 {},
-        },
-    }
-
-    output change {
-        to: User,
-        amount: payment - Ada(envelope_amount + batcher_fee_amount) - shares - fees,
-    }
-}
-
-/// Lock NO share tokens as a RewardPos so the batcher can burn them and pay out the reward.
-tx submit_reward_no(
-    /// User's payment key hash, recorded in the position datum.
-    user_pkh: Bytes,
-    /// User's stake key hash, recorded in the position datum.
-    user_stake_key: Bytes,
-    /// UTxO holding the ProjectInfoDatum for this market (reference input).
-    project_info_ref: UtxoRef,
-    /// Minting policy id of this market's share tokens.
-    share_policy_id: Bytes,
-    /// Token name of the NO candidate share (e.g. "B_9EE9_NO" hex-encoded).
-    candidate_name: Bytes,
-    /// Position envelope ADA carried alongside the shares.
-    envelope_amount: Int,
-    /// Number of NO shares to surrender for reward.
-    share_amount: Int,
-    /// Batcher processing fee in lovelace.
-    batcher_fee_amount: Int,
-) {
-    reference project_info {
-        ref: project_info_ref,
-        datum_is: ProjectInfoDatum,
-    }
-
-    locals {
-        shares: AnyAsset(share_policy_id, candidate_name, share_amount),
-    }
-
-    validity {
-        until_slot: tip_slot() + 600,
-    }
-
-    metadata {
-        674: "Bodega Market - Submit Reward No",
-    }
-
-    input* payment {
-        from: User,
-        min_amount: Ada(envelope_amount + batcher_fee_amount) + shares + fees,
-    }
-
-    output position {
-        to: PositionScript,
-        amount: Ada(envelope_amount + batcher_fee_amount) + shares,
-        datum: PositionDatum {
-            outref_id: project_info.outref_id,
-            pos_user_pkh: user_pkh,
-            pos_user_stake_key: OptionPkh::SomePkh {
-                value: user_stake_key,
-            },
-            pos_type: PositionType::RewardPos {},
-            pos_amount: share_amount,
-            pos_batcher_fee: batcher_fee_amount,
-            pos_admin_fee_percent: 0,
-            pos_unit_price: 0,
-            pos_candidate: CandidateIdx::Candidate1 {},
+            pos_candidate: candidate,
         },
     }
 
@@ -496,19 +358,21 @@ tx submit_reward_no(
 // The batcher processes the RefundPos by taking shares from the user's wallet,
 // burning them, and returning payment at the recorded AMM price.
 // pos_unit_price records the AMM state at sell time.
-// Split into _yes/_no variants because trix invoke doesn't support enum params.
 
-/// Submit a RefundPos (Sell Position) on YES so the batcher buys back shares at the AMM price.
-tx sell_position_yes(
+/// Submit a RefundPos (Sell Position) on the chosen candidate (Candidate0 = YES, Candidate1 = NO)
+/// so the batcher buys back the shares at the AMM price.
+tx sell_position(
     /// User's payment key hash, recorded in the position datum.
     user_pkh: Bytes,
     /// User's stake key hash, recorded in the position datum.
     user_stake_key: Bytes,
     /// UTxO holding the ProjectInfoDatum for this market (reference input).
     project_info_ref: UtxoRef,
+    /// Market outcome to sell: Candidate0 = YES, Candidate1 = NO.
+    candidate: CandidateIdx,
     /// Position envelope ADA locked at the position script.
     envelope_amount: Int,
-    /// Number of YES shares to sell (held in user wallet, burned by batcher).
+    /// Number of shares to sell (held in user wallet, burned by batcher).
     share_amount: Int,
     /// Batcher processing fee in lovelace.
     batcher_fee_amount: Int,
@@ -545,68 +409,7 @@ tx sell_position_yes(
             pos_batcher_fee: batcher_fee_amount,
             pos_admin_fee_percent: admin_fee_percent,
             pos_unit_price: unit_price,
-            pos_candidate: CandidateIdx::Candidate0 {},
-        },
-    }
-
-    output change {
-        to: User,
-        amount: payment - Ada(envelope_amount + batcher_fee_amount) - fees,
-    }
-}
-
-/// Submit a RefundPos (Sell Position) on NO so the batcher buys back shares at the AMM price.
-tx sell_position_no(
-    /// User's payment key hash, recorded in the position datum.
-    user_pkh: Bytes,
-    /// User's stake key hash, recorded in the position datum.
-    user_stake_key: Bytes,
-    /// UTxO holding the ProjectInfoDatum for this market (reference input).
-    project_info_ref: UtxoRef,
-    /// Position envelope ADA locked at the position script.
-    envelope_amount: Int,
-    /// Number of NO shares to sell (held in user wallet, burned by batcher).
-    share_amount: Int,
-    /// Batcher processing fee in lovelace.
-    batcher_fee_amount: Int,
-    /// Admin fee in base 10000 applied to the refund payout.
-    admin_fee_percent: Int,
-    /// AMM unit price (in lovelace) recorded at sell time for the batcher.
-    unit_price: Int,
-) {
-    reference project_info {
-        ref: project_info_ref,
-        datum_is: ProjectInfoDatum,
-    }
-
-    validity {
-        until_slot: tip_slot() + 600,
-    }
-
-    metadata {
-        674: "Bodega Market - Sell Position No",
-    }
-
-    input* payment {
-        from: User,
-        min_amount: Ada(envelope_amount + batcher_fee_amount) + fees,
-    }
-
-    output position {
-        to: PositionScript,
-        amount: Ada(envelope_amount + batcher_fee_amount),
-        datum: PositionDatum {
-            outref_id: project_info.outref_id,
-            pos_user_pkh: user_pkh,
-            pos_user_stake_key: OptionPkh::SomePkh {
-                value: user_stake_key,
-            },
-            pos_type: PositionType::RefundPos {},
-            pos_amount: share_amount,
-            pos_batcher_fee: batcher_fee_amount,
-            pos_admin_fee_percent: admin_fee_percent,
-            pos_unit_price: unit_price,
-            pos_candidate: CandidateIdx::Candidate1 {},
+            pos_candidate: candidate,
         },
     }
 
@@ -619,7 +422,6 @@ tx sell_position_no(
 // 4. Create Market
 // The minting policy is provided as an inline PlutusV3 witness (cm_authtoken_script).
 // PROTOCOL_SETTINGS_NFT is consumed as a reference input for validation.
-// On-chain reference: tx 8797e92d475ad66d... (market 9EE9_MENS_BIG_12_QF_I)
 
 /// Deploy a new prediction market: mint info/prediction NFTs, lock BODEGA pledge, pay open fee.
 tx create_market(
