@@ -7,6 +7,7 @@ main = "main.tx3"
 readme = "README.md"
 logo = "logo.png"
 repository = "https://github.com/open-tx3/bodega-protocols"
+homepage = "https://www.bodegamarket.xyz/"
 
 [ledger]
 family = "cardano"
