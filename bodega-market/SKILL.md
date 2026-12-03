@@ -1,6 +1,6 @@
 ---
 name: bodega-market
-description: Prepares unsigned Bodega prediction-market transactions that buy or sell YES or NO positions, submit winning shares for their reward, or open a new market; use when the user wants to bet on, exit or claim from a Bodega market, or an operator wants to create one.
+description: Prepares unsigned Bodega prediction-market transactions that buy YES or NO positions, submit winning shares for their reward, or open a new market; use when the user wants to bet on or claim from a Bodega market, or an operator wants to create one.
 license: Apache-2.0
 revision: 1
 dependencies:
@@ -28,7 +28,8 @@ Bodega is a prediction market on Cardano. Each market asks a yes-or-no
 question. Users queue a position at the market's position script with a
 datum describing what they want; a licensed batcher later processes the
 queue against the market's pool, mints or burns share tokens and pays the
-user. A winning share pays 1 ADA once the market resolves. Prices follow a
+user. A winning share pays 1 ADA, less the market's admin fee, once the
+market resolves. Prices follow a
 logarithmic market scoring rule (LMSR): the YES and NO prices always add up
 to about 1 ADA per share.
 
@@ -39,8 +40,8 @@ batcher's fills, refunds and payouts happen later, outside this protocol:
 - `buy_position_no`: queue an order to buy NO shares, paying ADA.
 - `submit_reward_yes`: lock YES shares so the batcher burns them and pays the reward after resolution.
 - `submit_reward_no`: lock NO shares so the batcher burns them and pays the reward after resolution.
-- `sell_position_yes`: queue an order to sell YES shares back to the pool at the current price.
-- `sell_position_no`: queue an order to sell NO shares back to the pool at the current price.
+- `sell_position_yes`: queue a refund request on YES shares. No sale through it is documented on the protocol's live deployments, and it locks no shares.
+- `sell_position_no`: queue a refund request on NO shares. No sale through it is documented on the protocol's live deployments, and it locks no shares.
 - `create_market`: open a new market (operator only): mint its two NFTs, lock the BODEGA pledge, fund the pool and pay the open fee.
 
 ## Before you start
@@ -51,8 +52,13 @@ batcher's fills, refunds and payouts happen later, outside this protocol:
      yourself; if the user names an outcome in words, match it to the
      market's candidate names (YES is the first candidate, NO the second)
      and confirm.
-   - "sell", "exit", "cash out before the end" → `sell_position_yes` or
-     `sell_position_no`.
+   - "sell", "exit", "cash out before the end": this skill knows no
+     documented way to sell shares before the market resolves. Tell the
+     user so, and that `sell_position_yes` and `sell_position_no` are not a
+     working sale: no sale through them is documented on the protocol's
+     live deployments, the transaction locks no shares, and the ADA it locks
+     at the position script may not come back. Prepare one only if the
+     user, having heard this, still asks for it.
    - "claim", "redeem my winnings" after the market resolved →
      `submit_reward_yes` or `submit_reward_no`, for the side that won.
    - "create a market" → `create_market`, only for an operator who has the
@@ -85,8 +91,11 @@ batcher's fills, refunds and payouts happen later, outside this protocol:
   1,000,000 lovelace.
 - **Prices.** `yes_price`, `no_price` and `unit_price` are lovelace per
   share. Read as a probability, 500,000 is 50%.
-- **Admin fee.** `admin_fee_percent` is in basis points of 10,000:
-  `200` is 2%.
+- **Admin fee.** The market's admin fee and an order's fee field are in
+  basis points of 10,000: `200` is 2%. A buy pays both, as a share of what
+  the shares cost: at `200` and `200` the fee is 4% of the cost. A claim
+  pays the market's admin fee per share: at `200`, 20,000 lovelace per
+  share.
 - **Deadlines.** `cm_deadline` and the datum's deadline are POSIX
   milliseconds.
 - **Token names and hashes.** Every `Bytes` argument is hex. Candidate names
@@ -121,7 +130,8 @@ The deployment supplies the protocol constants (NFT token names, the BODEGA
 policy and token name, the protocol settings and script references, the
 batcher policy) and the parties `PredictionScript`, `ProjectInfoScript`,
 `ProtocolTreasury` and `Batcher`. Never ask the user for them. The resolver
-selects the user's UTxOs, sets the validity window and computes the fee.
+selects the user's UTxOs, sets the validity window (about ten minutes from
+preparation) and computes the fee.
 
 ### `buy_position_yes`
 
@@ -130,9 +140,10 @@ selects the user's UTxOs, sets the validity window and computes the fee.
 - `buy_amount`: how many YES shares to buy. Ask the user. If they give an
   ADA budget instead, compute the share count with them from the price and
   confirm it.
-- `admin_fee_percent`: the market's admin fee from the datum, in basis
-  points. A user may have a lower personal fee tier; use it only when the
-  user or the market page states it.
+- `admin_fee_percent`: the order's fee field, in basis points. The batcher
+  charges it on top of the market's admin fee. Set it to the market's admin
+  fee from the datum. A user may have a lower personal fee tier; use it only
+  when the user or the market page states it.
 - `unit_price`: the average LMSR price per share for this purchase, in
   lovelace. With `b` the datum's `amm_param`, `q_old` the pool's
   `yes_shares`, `q_other` its `no_shares` and `q_new = q_old + buy_amount`:
@@ -141,13 +152,17 @@ selects the user's UTxOs, sets the validity window and computes the fee.
   small order it is close to the pool's `yes_price` (dependency
   `market-pool-state`).
 - `total_lovelace`: the ADA the position carries, computed by you because
-  the protocol cannot multiply:
-  `buy_amount * unit_price + buy_amount * admin_fee_percent * 100 + batcher_fee_amount + envelope_amount`,
-  where `envelope_amount` is the datum's envelope amount (2,000,000 on the
-  markets observed so far) and `admin_fee_percent * 100` is
-  `admin_fee_percent * 1,000,000 / 10,000`. Show the user each term and the
-  total in ADA. The transaction does not check this total; the batcher
-  checks it when it processes the order.
+  the protocol cannot multiply. With `fee_bp` the market's admin fee from
+  the datum plus the order's `admin_fee_percent`, `cost = buy_amount * unit_price`,
+  and `envelope_amount` the datum's envelope amount (2,000,000 on the
+  markets observed so far):
+  `total_lovelace = floor(cost * (10,000 + fee_bp) / 10,000) + batcher_fee_amount + envelope_amount`.
+  The fee is a share of the cost, not a sum per share: at `fee_bp` 400 it
+  is 4% of the cost. Show the user the cost, the fee, the batcher fee, the
+  envelope and the total, each in ADA. The transaction does not check this
+  total; the batcher checks it when it processes the order, and an order
+  that does not cover the cost and the fee may stay unfilled at the
+  position script, with no documented way for the user to cancel it.
 
 The user's address must hold `total_lovelace` plus the network fee.
 
@@ -168,8 +183,12 @@ number of NO shares, and `unit_price` uses `no_shares` as `q_old` and
 - `envelope_amount`: the datum's envelope amount, in lovelace.
 
 The position carries `envelope_amount + batcher_fee_amount` lovelace and the
-shares. Prepare it only after the market resolved for YES; the reward is
-1 ADA per winning share, paid later by the batcher.
+shares. Prepare it only after the market resolved for YES. The batcher pays
+later: per winning share 1,000,000 lovelace less the market's admin fee
+(`admin_fee_percent * 100` lovelace per share), plus the envelope back. In
+lovelace, the user receives
+`share_amount * (1,000,000 - admin_fee_percent * 100) + envelope_amount`;
+the batcher fee is spent.
 
 ### `submit_reward_no`
 
@@ -178,18 +197,23 @@ name, for a market that resolved for NO.
 
 ### `sell_position_yes`
 
+Prepare it only when the user asks for it after hearing what "Before you
+start" says about selling. It queues a refund request whose datum names the
+share amount; the transaction does not move any shares, and the protocol
+documents no batcher step that acts on it.
+
 - `User`, `PositionScript`, `user_pkh`, `user_stake_key`,
   `project_info_ref`, `batcher_fee_amount`: as above.
-- `share_amount`: how many YES shares to sell. Ask the user; it must not
-  exceed what their wallet holds (dependency `share-balance`). The shares
-  stay in the wallet; the batcher takes and burns them when it fills the
-  order.
+- `share_amount`: how many YES shares the request names. Ask the user; it
+  must not exceed what their wallet holds (dependency `share-balance`). The
+  shares stay in the user's wallet.
 - `envelope_amount`: the datum's envelope amount, in lovelace.
 - `admin_fee_percent`: as for `buy_position_yes`.
 - `unit_price`: the pool's current `yes_price` (dependency
   `market-pool-state`), read at preparation time.
 
-The position carries `envelope_amount + batcher_fee_amount` lovelace.
+The position carries `envelope_amount + batcher_fee_amount` lovelace and no
+shares. Tell the user this ADA may not come back.
 
 ### `sell_position_no`
 
@@ -210,7 +234,11 @@ missing.
   BODEGA pledge, and needs a pure-ADA UTxO for collateral.
 - Minting: `cm_authtoken_policy_id`, `cm_authtoken_script` (the script
   bytes, hex), `cm_seed_outref_tx`, `cm_seed_outref_idx`, `cm_info_out_idx`,
-  `cm_pred_out_idx`, `cm_settings_ref_idx`, `cm_treasury_out_idx`.
+  `cm_pred_out_idx`, `cm_settings_ref_idx`, `cm_treasury_out_idx`. The seed
+  UTxO must sit at the operator's address and be spent by this
+  transaction: the minting policy checks it. The transaction names no input
+  for it, so the resolver's selection of the operator's UTxOs must include
+  it; confirm the seed is listed among the inputs of the summary.
 - Identity and owner: `cm_outref_tx`, `cm_outref_idx`, `cm_owner_pkh`,
   `cm_owner_stake_key`, `cm_project_name` (hex).
 - Market configuration: `cm_deadline` (POSIX milliseconds),
@@ -253,32 +281,48 @@ If preparation fails because inputs cannot be found or funds are short, say:
 "Your address doesn't hold enough ADA (or shares) for this order plus the
 network fee, or its funds aren't visible to the resolver yet."
 
+If `create_market` fails while evaluating the minting policy, say: "The
+market's minting policy rejected the transaction. The most likely cause is
+that the seed UTxO was not spent: check it still sits at your address,
+unspent, and that the parameters name it exactly."
+
 ## After preparation
 
 The consumer returns an unsigned transaction and a summary decoded from
 those exact bytes. Tell the user what it shows:
 
-- For a buy, sell or claim: one output to the market's position script
-  carrying the position's lovelace (and, for a claim, the shares), with an
-  inline datum recording the market, the user's key hashes, the side, the
-  amount, the batcher fee, the admin fee and the unit price; a change output
-  back to the user; the market's project info UTxO as a reference input; the
+- For a buy, a sell request or a claim: one output to the market's
+  position script carrying the position's lovelace (and, for a claim, the
+  shares), with an inline datum recording the market, the user's key
+  hashes, the kind of position, the amount, the batcher fee, the order's fee
+  field and the unit price (both 0 for a claim); a change output back to
+  the user; the market's project info UTxO as a reference input; the
   network fee. Nothing is minted.
-- For `create_market`: the two market NFTs minted, the project info output
+- For `create_market`: the two market NFTs minted, the protocol settings
+  UTxO as a reference input, the seed UTxO among the inputs, a pure-ADA
+  collateral input from the operator's address, the project info output
   with its NFT and the BODEGA pledge, the prediction output with its NFT and
   the pool funding, the open fee to the protocol treasury, and the change.
 
 The summary proves what these bytes would do if signed and submitted now. It
 does not prove the batcher will fill the order, at what final price, or that
 the market is the one the user meant. Before signing, the user must check
-in their wallet that it is on the deployment's network, the destination is
-the market's position script, the ADA amount and fee are what they agreed
-to, and the change returns to their own address.
+in their wallet that it is on the deployment's network and that the change
+returns to their own address, and:
 
-Say plainly that nothing has been signed or submitted. The user imports the
-transaction into a wallet that signs unsigned transactions, reviews it,
-then signs and submits it. Until then nothing moves; after it, the order
-waits for the batcher.
+- for a buy, a sell request or a claim, that the destination is the
+  market's position script and the ADA amount, shares and fee are what they
+  agreed to;
+- for `create_market`, that the project info, prediction and treasury
+  outputs carry the agreed pledge, pool funding and open fee, and that the
+  collateral and the seed are their own UTxOs.
+
+Say plainly that nothing has been signed or submitted. The transaction is
+valid for about ten minutes from preparation; if it is not signed and
+submitted by then, prepare it again. The user imports the transaction into
+a wallet that signs unsigned transactions, reviews it, then signs and
+submits it. Until then nothing moves; after it, the order waits for the
+batcher.
 
 ## Do not
 
@@ -296,5 +340,7 @@ waits for the batcher.
   advice.
 - Do not prepare these transactions for a market paid in a token other than
   ADA.
+- Do not describe `sell_position_yes` or `sell_position_no` as a sale, or
+  say the batcher will take or pay for the shares.
 - Do not ask for a seed phrase, mnemonic or private key, and refuse one if
   offered.
