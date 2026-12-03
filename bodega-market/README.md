@@ -6,6 +6,8 @@ Each market is its own deployment of the same contract suite: a `ProjectInfoScri
 
 This tx3 covers the **user-facing flow** end-to-end: buying positions, selling positions, submitting winning shares for reward, and deploying a new market (admin operation). The batcher-side processing (the actual fills, refunds, and reward distributions) is not implementable in tx3 today.
 
+Assistants preparing these transactions follow the consumption skill in [`SKILL.md`](./SKILL.md), shipped with the protocol.
+
 ## Overview
 
 Bodega uses an AMM pricing model with a licensed-batcher execution layer. The user side is structurally simple: every position-buy, position-sell, and reward-submit transaction is a plain payment to the `PositionScript` address with an inline datum — no validators run on submission. A licensed batcher later consumes the queued position UTxOs together with the `PredictionScript` UTxO to apply the AMM, update pool state, and pay out users.
@@ -23,6 +25,8 @@ Scope of this tx3:
 | `submit_reward_yes` / `submit_reward_no` | Submit share tokens for reward claim after market resolution |
 | `sell_position_yes` / `sell_position_no` | Sell a position back (RefundPos) at the current AMM price |
 | `create_market` | Deploy a new prediction market (admin operation) |
+
+The documented operation is `buy_position_yes`: [`invoke-args/buy_position_yes.json`](./invoke-args/buy_position_yes.json) is the argument shape used on mainnet. Bind its UTxO reference, prices and total to current chain state when you run it.
 
 ## Important considerations
 

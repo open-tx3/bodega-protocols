@@ -1,10 +1,11 @@
 [protocol]
 name = "bodega-market"
 scope = "open-tx3"
-version = "0.1.0"
+version = "0.1.1"
 description = "Prediction markets on Cardano with AMM pricing and licensed batcher"
 main = "main.tx3"
 readme = "README.md"
+skill = "SKILL.md"
 logo = "logo.png"
 repository = "https://github.com/open-tx3/bodega-protocols"
 
